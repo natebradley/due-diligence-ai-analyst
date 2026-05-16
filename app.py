@@ -1,20 +1,30 @@
 import streamlit as st
 
 from src.pdf_loader import extract_text_from_uploaded_pdfs
+from src.text_chunker import chunk_text
 
 try:
     from src.config import (
         AZURE_OPENAI_CHAT_DEPLOYMENT,
         AZURE_OPENAI_EMBEDDING_DEPLOYMENT,
     )
-    from src.llm_client import get_openai_client
+    from src.llm_client import answer_with_context
 
     azure_config_error = None
-except Exception as exc:
+except Exception:
     AZURE_OPENAI_CHAT_DEPLOYMENT = None
     AZURE_OPENAI_EMBEDDING_DEPLOYMENT = None
-    get_openai_client = None
-    azure_config_error = exc
+    answer_with_context = None
+    azure_config_error = True
+
+try:
+    from src.vector_store import build_vector_store, retrieve_relevant_chunks
+
+    rag_config_error = None
+except Exception:
+    build_vector_store = None
+    retrieve_relevant_chunks = None
+    rag_config_error = True
 
 st.set_page_config(
     page_title="Due Diligence AI Analyst",
@@ -31,6 +41,12 @@ if "extracted_documents" not in st.session_state:
 if "uploaded_file_signature" not in st.session_state:
     st.session_state.uploaded_file_signature = None
 
+if "document_chunks" not in st.session_state:
+    st.session_state.document_chunks = []
+
+if "vector_store_ready" not in st.session_state:
+    st.session_state.vector_store_ready = False
+
 with st.sidebar:
     st.header("Project Status")
     st.success("Streamlit app is running.")
@@ -41,6 +57,10 @@ with st.sidebar:
     else:
         st.error("Azure OpenAI client is not configured.")
         st.caption("Check the required Azure OpenAI environment variables and restart the app.")
+    if rag_config_error is None:
+        st.success("Local RAG vector store available.")
+    else:
+        st.warning("Local RAG vector store is not available yet.")
 
 st.subheader("Upload Documents")
 
@@ -59,10 +79,28 @@ if uploaded_files:
             st.session_state.extracted_documents = extract_text_from_uploaded_pdfs(
                 uploaded_files
             )
+            st.session_state.document_chunks = []
+            for document in st.session_state.extracted_documents:
+                st.session_state.document_chunks.extend(chunk_text(document["text"]))
+
+            if (
+                st.session_state.document_chunks
+                and rag_config_error is None
+                and build_vector_store is not None
+            ):
+                build_vector_store(st.session_state.document_chunks)
+                st.session_state.vector_store_ready = True
+            else:
+                st.session_state.vector_store_ready = False
+
             st.session_state.uploaded_file_signature = uploaded_file_signature
         except Exception:
             st.session_state.extracted_documents = []
-            st.error("PDF text extraction failed. Check that the uploaded files are readable PDFs.")
+            st.session_state.document_chunks = []
+            st.session_state.vector_store_ready = False
+            st.error(
+                "PDF processing failed. Check that the uploaded files are readable PDFs and that Azure OpenAI and Chroma are configured."
+            )
 
     for document in st.session_state.extracted_documents:
         st.write(f"- {document['file_name']}")
@@ -78,6 +116,8 @@ if uploaded_files:
 else:
     st.session_state.extracted_documents = []
     st.session_state.uploaded_file_signature = None
+    st.session_state.document_chunks = []
+    st.session_state.vector_store_ready = False
     st.write("No documents uploaded yet.")
 
 st.subheader("Ask a Question")
@@ -85,52 +125,41 @@ st.subheader("Ask a Question")
 question = st.chat_input("Ask something about the uploaded documents...")
 
 if question:
-    has_extracted_document_text = any(
-        document["text"] for document in st.session_state.extracted_documents
-    )
-
     with st.chat_message("user"):
         st.write(question)
 
     with st.chat_message("assistant"):
-        if azure_config_error is not None or get_openai_client is None:
+        if not st.session_state.extracted_documents:
+            st.warning("Please upload a PDF first so I can answer from document context.")
+        elif (
+            azure_config_error is not None
+            or answer_with_context is None
+            or retrieve_relevant_chunks is None
+            or rag_config_error is not None
+        ):
             st.error(
-                "Azure OpenAI is not configured yet. Check the required environment variables and try again."
+                "Document-grounded answering is not configured yet. Check Azure OpenAI and Chroma setup, then try again."
+            )
+        elif not st.session_state.vector_store_ready:
+            st.warning(
+                "I could not find extractable document text to search. Try another PDF with selectable text."
             )
         else:
             try:
-                client = get_openai_client()
-                response = client.chat.completions.create(
-                    model=AZURE_OPENAI_CHAT_DEPLOYMENT,
-                    messages=[
-                        {
-                            "role": "system",
-                            "content": (
-                                "You are the assistant inside Due Diligence AI Analyst, a Streamlit app "
-                                "intended to help review uploaded business, financial, legal, operational, "
-                                "and risk-related documents. The long-term goal is document-grounded due "
-                                "diligence analysis using retrieval-augmented generation. Basic PDF text "
-                                "extraction may be available, but embeddings, vector search, and RAG "
-                                "retrieval are not implemented yet, so you cannot ground answers in "
-                                "uploaded documents. Answer clearly, cautiously, and transparently."
-                            ),
-                        },
-                        {
-                            "role": "user",
-                            "content": (
-                                "Document-grounded retrieval is not connected yet, so answer generally "
-                                "and explicitly mention that limitation. "
-                                f"Has extracted PDF text in session: {has_extracted_document_text}. "
-                                "Even if text has been extracted, embeddings, Chroma, and RAG retrieval "
-                                "are not implemented yet. "
-                                "User question: "
-                                f"{question}"
-                            ),
-                        },
-                    ],
-                )
-                st.write(response.choices[0].message.content)
+                relevant_chunks = retrieve_relevant_chunks(question)
+                if not relevant_chunks:
+                    st.warning(
+                        "I could not find supporting text in the uploaded document for that question."
+                    )
+                else:
+                    answer = answer_with_context(question, relevant_chunks)
+                    st.write(answer)
+
+                    with st.expander("Retrieved context"):
+                        for index, chunk in enumerate(relevant_chunks, start=1):
+                            st.markdown(f"**Chunk {index}**")
+                            st.write(chunk)
             except Exception:
                 st.error(
-                    "Azure OpenAI request failed. Check the deployment configuration, credentials, and network access."
+                    "Document-grounded answering failed. Check the Azure OpenAI deployment, Chroma setup, and uploaded document text."
                 )
