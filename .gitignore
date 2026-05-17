@@ -4,4 +4,5 @@ __pycache__/
 .env
 data/uploads/
 data/chroma/
-.streamlit/
+.streamlit/*
+!.streamlit/config.toml
