@@ -19,11 +19,16 @@ except Exception:
     azure_config_error = True
 
 try:
-    from src.vector_store import build_vector_store, retrieve_relevant_chunks
+    from src.vector_store import (
+        build_vector_store,
+        retrieve_memo_section_context,
+        retrieve_relevant_chunks,
+    )
 
     rag_config_error = None
 except Exception:
     build_vector_store = None
+    retrieve_memo_section_context = None
     retrieve_relevant_chunks = None
     rag_config_error = True
 
@@ -195,6 +200,7 @@ if st.button("Generate memo from uploaded documents"):
     elif (
         azure_config_error is not None
         or generate_due_diligence_memo is None
+        or retrieve_memo_section_context is None
         or retrieve_relevant_chunks is None
         or rag_config_error is not None
     ):
@@ -207,37 +213,40 @@ if st.button("Generate memo from uploaded documents"):
         )
     else:
         try:
-            memo_query = (
-                "due diligence memo executive summary document type purpose key parties "
-                "important dates obligations terms risks red flags missing information "
-                "recommended follow-up questions"
-            )
-            memo_context = retrieve_relevant_chunks(memo_query, top_k=12)
+            memo_context_by_section = retrieve_memo_section_context(top_k_per_section=4)
+            has_memo_context = any(memo_context_by_section.values())
 
-            if not memo_context:
+            if not has_memo_context:
                 st.warning(
                     "I could not find enough supporting text in the uploaded document to generate a memo."
                 )
             else:
-                memo = generate_due_diligence_memo(memo_context)
+                memo = generate_due_diligence_memo(memo_context_by_section)
                 st.markdown("**Document-grounded due diligence memo**")
                 st.write(memo)
 
-                with st.expander("Memo retrieved context"):
-                    for index, chunk in enumerate(memo_context, start=1):
-                        source_file = chunk.get("source_file", "Unknown source")
-                        page_number = chunk.get("page_number", "Unknown page")
-                        chunk_index = chunk.get("chunk_index", "Unknown chunk")
-                        distance = chunk.get("distance")
-                        distance_text = (
-                            f"{distance:.4f}" if isinstance(distance, float) else "N/A"
-                        )
+                with st.expander("Memo evidence by section"):
+                    for section, chunks in memo_context_by_section.items():
+                        st.markdown(f"### {section.title()}")
 
-                        st.markdown(
-                            f"**Result {index}: {source_file} | page {page_number} | "
-                            f"chunk {chunk_index} | distance {distance_text}**"
-                        )
-                        st.write(chunk.get("text", ""))
+                        if not chunks:
+                            st.write("No chunks retrieved for this section.")
+                            continue
+
+                        for index, chunk in enumerate(chunks, start=1):
+                            source_file = chunk.get("source_file", "Unknown source")
+                            page_number = chunk.get("page_number", "Unknown page")
+                            chunk_index = chunk.get("chunk_index", "Unknown chunk")
+                            distance = chunk.get("distance")
+                            distance_text = (
+                                f"{distance:.4f}" if isinstance(distance, float) else "N/A"
+                            )
+
+                            st.markdown(
+                                f"**Result {index}: {source_file} | page {page_number} | "
+                                f"chunk {chunk_index} | distance {distance_text}**"
+                            )
+                            st.write(chunk.get("text", ""))
         except Exception:
             st.error(
                 "Memo generation failed. Check the Azure OpenAI deployment, Chroma setup, and uploaded document text."

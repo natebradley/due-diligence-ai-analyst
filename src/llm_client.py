@@ -121,25 +121,34 @@ def answer_with_context(question: str, context_chunks: list[Any]) -> str:
     return response.choices[0].message.content
 
 
-def generate_due_diligence_memo(context_chunks: list[Any]) -> str:
-    context = "\n\n".join(
-        (
-            f"[Source {index + 1}: "
-            f"{chunk.get('source_file', 'Unknown source')}, "
-            f"page {chunk.get('page_number', 'Unknown page')}, "
-            f"chunk {chunk.get('chunk_index', 'Unknown chunk')}]\n"
-            f"{chunk.get('text', '')}"
-        )
-        for index, chunk in enumerate(context_chunks)
-    )
-    sources = "\n".join(
-        (
-            f"- {chunk.get('source_file', 'Unknown source')}, "
-            f"page {chunk.get('page_number', 'Unknown page')}, "
-            f"chunk {chunk.get('chunk_index', 'Unknown chunk')}"
-        )
-        for chunk in context_chunks
-    )
+def generate_due_diligence_memo(context_by_section: dict[str, list[Any]]) -> str:
+    grouped_context = []
+    source_references = []
+
+    for section, chunks in context_by_section.items():
+        grouped_context.append(f"## Retrieval target: {section}")
+
+        if not chunks:
+            grouped_context.append("Not found in retrieved context.")
+            continue
+
+        for index, chunk in enumerate(chunks, start=1):
+            source_label = (
+                f"{chunk.get('source_file', 'Unknown source')}, "
+                f"page {chunk.get('page_number', 'Unknown page')}, "
+                f"chunk {chunk.get('chunk_index', 'Unknown chunk')}"
+            )
+            grouped_context.append(
+                f"[{section} source {index}: {source_label}]\n"
+                f"{chunk.get('text', '')}"
+            )
+            source_references.append(f"- {section}: {source_label}")
+
+    context = "\n\n".join(grouped_context)
+    sources = "\n".join(source_references)
+
+    if not sources:
+        sources = "Not found in retrieved context."
 
     client = get_openai_client()
     response = client.chat.completions.create(
@@ -150,27 +159,32 @@ def generate_due_diligence_memo(context_chunks: list[Any]) -> str:
                 "content": (
                     "You are a cautious due diligence AI analyst. Generate a structured, "
                     "document-grounded due diligence memo using only the retrieved context. "
-                    "Do not invent facts. If a section is not supported by the context, say "
-                    "that the provided document context does not contain enough information."
+                    "Do not invent facts. Cite the source file, page number, and chunk "
+                    "number when possible. If a memo section is not supported by the "
+                    "retrieved context, write exactly: Not found in retrieved context."
                 ),
             },
             {
                 "role": "user",
                 "content": (
-                    "Create a document-grounded due diligence memo from the retrieved context. "
-                    "Use these exact section headings:\n"
+                    "Create a document-grounded due diligence memo from the grouped "
+                    "section-specific retrieved context. Use these exact section headings:\n"
                     "Executive Summary\n"
-                    "Document Type and Purpose\n"
+                    "Document Overview\n"
                     "Key Parties\n"
                     "Important Dates\n"
                     "Key Obligations or Terms\n"
-                    "Potential Risks / Red Flags\n"
+                    "Financial Commitments or Amounts\n"
+                    "Legal Proceedings or Disputes\n"
+                    "Risks and Red Flags\n"
                     "Missing Information / Unknowns\n"
                     "Recommended Follow-Up Questions\n"
                     "Sources Used\n\n"
-                    "Keep the memo concise but useful. In Sources Used, list file, page, "
-                    "and chunk references used for the memo.\n\n"
-                    "Retrieved document context:\n\n"
+                    "Separate findings by section. Avoid claims not supported by the "
+                    "retrieved chunks. For unsupported sections, write exactly: Not found "
+                    "in retrieved context. In Sources Used, list file, page, and chunk "
+                    "references used for the memo.\n\n"
+                    "Grouped retrieved document context:\n\n"
                     f"{context}\n\n"
                     "Available source references:\n"
                     f"{sources}"

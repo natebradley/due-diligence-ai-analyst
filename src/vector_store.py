@@ -8,6 +8,16 @@ from src.llm_client import embed_query, embed_texts
 
 CHROMA_PATH = Path("data/chroma")
 DEFAULT_COLLECTION_NAME = "uploaded_documents"
+MEMO_SECTION_QUERIES = {
+    "document overview": "document overview document type purpose summary transaction agreement report",
+    "key parties": "key parties parties buyer seller borrower lender customer vendor counterparty",
+    "important dates": "important dates effective date termination closing renewal deadline maturity",
+    "key obligations or terms": "key obligations terms covenants duties deliverables restrictions conditions",
+    "financial commitments or amounts": "financial commitments amounts fees price payment revenue liabilities damages",
+    "legal proceedings or disputes": "legal proceedings disputes litigation claims arbitration investigations enforcement",
+    "risks and red flags": "risks red flags warnings exceptions limitations liabilities termination breach default",
+    "missing information / unknowns": "missing information unknowns not provided unavailable pending incomplete assumptions",
+}
 
 
 def get_chroma_client():
@@ -110,3 +120,19 @@ def retrieve_relevant_chunks(
         )
 
     return retrieved_chunks
+
+
+def retrieve_memo_section_context(
+    top_k_per_section: int = 4,
+    collection_name: str = DEFAULT_COLLECTION_NAME,
+) -> dict[str, list[dict[str, Any]]]:
+    section_context = {}
+
+    for section, query in MEMO_SECTION_QUERIES.items():
+        section_context[section] = retrieve_relevant_chunks(
+            query=query,
+            top_k=top_k_per_section,
+            collection_name=collection_name,
+        )
+
+    return section_context
