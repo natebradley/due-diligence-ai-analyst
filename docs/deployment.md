@@ -1,0 +1,39 @@
+# Deployment Notes
+
+This project is prepared to run as a Dockerized Streamlit app on port `7860`, which is compatible with Hugging Face Spaces Docker deployment.
+
+## Build Locally
+
+```bash
+docker build -t due-diligence-ai-analyst .
+```
+
+## Run Locally
+
+Provide Azure OpenAI settings as environment variables. Do not commit secrets to Git.
+
+```bash
+docker run --rm -p 7860:7860 \
+  -e AZURE_OPENAI_ENDPOINT="https://your-resource.openai.azure.com" \
+  -e AZURE_OPENAI_API_KEY="your-api-key" \
+  -e AZURE_OPENAI_CHAT_DEPLOYMENT="your-chat-deployment" \
+  -e AZURE_OPENAI_EMBEDDING_DEPLOYMENT="your-embedding-deployment" \
+  due-diligence-ai-analyst
+```
+
+Then open:
+
+```text
+http://localhost:7860
+```
+
+## Required Environment Variables
+
+- `AZURE_OPENAI_ENDPOINT`
+- `AZURE_OPENAI_API_KEY`
+- `AZURE_OPENAI_CHAT_DEPLOYMENT`
+- `AZURE_OPENAI_EMBEDDING_DEPLOYMENT`
+
+## Hugging Face Spaces
+
+For Hugging Face Spaces, create a Docker Space and supply the required Azure OpenAI values through Space secrets. Do not commit `.env`, API keys, endpoints, or other secrets to the repository.
