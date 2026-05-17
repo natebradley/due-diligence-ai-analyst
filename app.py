@@ -53,6 +53,15 @@ if "document_chunks" not in st.session_state:
 if "vector_store_ready" not in st.session_state:
     st.session_state.vector_store_ready = False
 
+if "generated_memo" not in st.session_state:
+    st.session_state.generated_memo = None
+
+if "memo_context_by_section" not in st.session_state:
+    st.session_state.memo_context_by_section = {}
+
+if "memo_download_filename" not in st.session_state:
+    st.session_state.memo_download_filename = "due_diligence_memo.md"
+
 with st.sidebar:
     st.header("Project Status")
     st.success("Streamlit app is running.")
@@ -111,10 +120,28 @@ if uploaded_files:
                 st.session_state.vector_store_ready = False
 
             st.session_state.uploaded_file_signature = uploaded_file_signature
+            st.session_state.generated_memo = None
+            st.session_state.memo_context_by_section = {}
+            if len(st.session_state.extracted_documents) == 1:
+                source_name = st.session_state.extracted_documents[0]["file_name"]
+                source_stem = source_name.rsplit(".", 1)[0]
+                safe_stem = "".join(
+                    character if character.isalnum() else "_"
+                    for character in source_stem.lower()
+                ).strip("_")
+                st.session_state.memo_download_filename = (
+                    f"{safe_stem}_due_diligence_memo.md"
+                    if safe_stem
+                    else "due_diligence_memo.md"
+                )
+            else:
+                st.session_state.memo_download_filename = "due_diligence_memo.md"
         except Exception:
             st.session_state.extracted_documents = []
             st.session_state.document_chunks = []
             st.session_state.vector_store_ready = False
+            st.session_state.generated_memo = None
+            st.session_state.memo_context_by_section = {}
             st.error(
                 "PDF processing failed. Check that the uploaded files are readable PDFs and that Azure OpenAI and Chroma are configured."
             )
@@ -135,6 +162,9 @@ else:
     st.session_state.uploaded_file_signature = None
     st.session_state.document_chunks = []
     st.session_state.vector_store_ready = False
+    st.session_state.generated_memo = None
+    st.session_state.memo_context_by_section = {}
+    st.session_state.memo_download_filename = "due_diligence_memo.md"
     st.write("No documents uploaded yet.")
 
 st.subheader("Ask a Question")
@@ -222,32 +252,40 @@ if st.button("Generate memo from uploaded documents"):
                 )
             else:
                 memo = generate_due_diligence_memo(memo_context_by_section)
-                st.markdown("**Document-grounded due diligence memo**")
-                st.write(memo)
-
-                with st.expander("Memo evidence by section"):
-                    for section, chunks in memo_context_by_section.items():
-                        st.markdown(f"### {section.title()}")
-
-                        if not chunks:
-                            st.write("No chunks retrieved for this section.")
-                            continue
-
-                        for index, chunk in enumerate(chunks, start=1):
-                            source_file = chunk.get("source_file", "Unknown source")
-                            page_number = chunk.get("page_number", "Unknown page")
-                            chunk_index = chunk.get("chunk_index", "Unknown chunk")
-                            distance = chunk.get("distance")
-                            distance_text = (
-                                f"{distance:.4f}" if isinstance(distance, float) else "N/A"
-                            )
-
-                            st.markdown(
-                                f"**Result {index}: {source_file} | page {page_number} | "
-                                f"chunk {chunk_index} | distance {distance_text}**"
-                            )
-                            st.write(chunk.get("text", ""))
+                st.session_state.generated_memo = memo
+                st.session_state.memo_context_by_section = memo_context_by_section
         except Exception:
             st.error(
                 "Memo generation failed. Check the Azure OpenAI deployment, Chroma setup, and uploaded document text."
             )
+
+if st.session_state.generated_memo:
+    st.markdown("**Document-grounded due diligence memo**")
+    st.write(st.session_state.generated_memo)
+    st.download_button(
+        "Download memo as Markdown",
+        data=st.session_state.generated_memo,
+        file_name=st.session_state.memo_download_filename,
+        mime="text/markdown",
+    )
+
+    with st.expander("Memo evidence by section"):
+        for section, chunks in st.session_state.memo_context_by_section.items():
+            st.markdown(f"### {section.title()}")
+
+            if not chunks:
+                st.write("No chunks retrieved for this section.")
+                continue
+
+            for index, chunk in enumerate(chunks, start=1):
+                source_file = chunk.get("source_file", "Unknown source")
+                page_number = chunk.get("page_number", "Unknown page")
+                chunk_index = chunk.get("chunk_index", "Unknown chunk")
+                distance = chunk.get("distance")
+                distance_text = f"{distance:.4f}" if isinstance(distance, float) else "N/A"
+
+                st.markdown(
+                    f"**Result {index}: {source_file} | page {page_number} | "
+                    f"chunk {chunk_index} | distance {distance_text}**"
+                )
+                st.write(chunk.get("text", ""))
