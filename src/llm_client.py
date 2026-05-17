@@ -1,4 +1,5 @@
 from openai import OpenAI
+from typing import Any
 
 from src.config import (
     AZURE_OPENAI_API_KEY,
@@ -68,10 +69,24 @@ def embed_query(text: str) -> list[float]:
     return embeddings[0]
 
 
-def answer_with_context(question: str, context_chunks: list[str]) -> str:
+def answer_with_context(question: str, context_chunks: list[Any]) -> str:
     context = "\n\n".join(
-        f"[Context {index + 1}]\n{chunk}"
+        (
+            f"[Source {index + 1}: "
+            f"{chunk.get('source_file', 'Unknown source')}, "
+            f"page {chunk.get('page_number', 'Unknown page')}, "
+            f"chunk {chunk.get('chunk_index', 'Unknown chunk')}]\n"
+            f"{chunk.get('text', '')}"
+        )
         for index, chunk in enumerate(context_chunks)
+    )
+    sources = "\n".join(
+        (
+            f"- {chunk.get('source_file', 'Unknown source')}, "
+            f"page {chunk.get('page_number', 'Unknown page')}, "
+            f"chunk {chunk.get('chunk_index', 'Unknown chunk')}"
+        )
+        for chunk in context_chunks
     )
 
     client = get_openai_client()
@@ -85,7 +100,9 @@ def answer_with_context(question: str, context_chunks: list[str]) -> str:
                     "and concisely. When the question is about the uploaded document, "
                     "answer only from the provided context. If the provided context does "
                     "not support the answer, say that the uploaded document context does "
-                    "not contain enough information."
+                    "not contain enough information. Include a short 'Sources used' "
+                    "section listing only the file, page, and chunk references that "
+                    "support your answer."
                 ),
             },
             {
@@ -93,6 +110,8 @@ def answer_with_context(question: str, context_chunks: list[str]) -> str:
                 "content": (
                     "Use the following retrieved document context to answer the question.\n\n"
                     f"{context}\n\n"
+                    "Available source references:\n"
+                    f"{sources}\n\n"
                     f"Question: {question}"
                 ),
             },

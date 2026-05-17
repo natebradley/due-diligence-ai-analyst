@@ -80,8 +80,19 @@ if uploaded_files:
                 uploaded_files
             )
             st.session_state.document_chunks = []
+            chunk_index = 1
             for document in st.session_state.extracted_documents:
-                st.session_state.document_chunks.extend(chunk_text(document["text"]))
+                for page in document.get("pages", []):
+                    for chunk in chunk_text(page["text"]):
+                        st.session_state.document_chunks.append(
+                            {
+                                "text": chunk,
+                                "source_file": document["file_name"],
+                                "page_number": page["page_number"],
+                                "chunk_index": chunk_index,
+                            }
+                        )
+                        chunk_index += 1
 
             if (
                 st.session_state.document_chunks
@@ -157,8 +168,19 @@ if question:
 
                     with st.expander("Retrieved context"):
                         for index, chunk in enumerate(relevant_chunks, start=1):
-                            st.markdown(f"**Chunk {index}**")
-                            st.write(chunk)
+                            source_file = chunk.get("source_file", "Unknown source")
+                            page_number = chunk.get("page_number", "Unknown page")
+                            chunk_index = chunk.get("chunk_index", "Unknown chunk")
+                            distance = chunk.get("distance")
+                            distance_text = (
+                                f"{distance:.4f}" if isinstance(distance, float) else "N/A"
+                            )
+
+                            st.markdown(
+                                f"**Result {index}: {source_file} | page {page_number} | "
+                                f"chunk {chunk_index} | distance {distance_text}**"
+                            )
+                            st.write(chunk.get("text", ""))
             except Exception:
                 st.error(
                     "Document-grounded answering failed. Check the Azure OpenAI deployment, Chroma setup, and uploaded document text."

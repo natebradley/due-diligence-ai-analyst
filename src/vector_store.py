@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import chromadb
 
@@ -15,7 +16,7 @@ def get_chroma_client():
 
 
 def build_vector_store(
-    chunks: list[str], collection_name: str = DEFAULT_COLLECTION_NAME
+    chunks: list[Any], collection_name: str = DEFAULT_COLLECTION_NAME
 ) -> None:
     client = get_chroma_client()
 
@@ -25,7 +26,27 @@ def build_vector_store(
         pass
 
     collection = client.get_or_create_collection(name=collection_name)
-    clean_chunks = [chunk for chunk in chunks if chunk.strip()]
+    clean_chunks = []
+    metadatas = []
+    for index, chunk in enumerate(chunks, start=1):
+        if isinstance(chunk, dict):
+            text = chunk.get("text", "").strip()
+            metadata = {
+                "source_file": chunk.get("source_file", "Unknown source"),
+                "page_number": chunk.get("page_number", "Unknown page"),
+                "chunk_index": chunk.get("chunk_index", index),
+            }
+        else:
+            text = str(chunk).strip()
+            metadata = {
+                "source_file": "Unknown source",
+                "page_number": "Unknown page",
+                "chunk_index": index,
+            }
+
+        if text:
+            clean_chunks.append(text)
+            metadatas.append(metadata)
 
     if not clean_chunks:
         return
@@ -37,12 +58,13 @@ def build_vector_store(
         ids=ids,
         documents=clean_chunks,
         embeddings=embeddings,
+        metadatas=metadatas,
     )
 
 
 def retrieve_relevant_chunks(
     query: str, top_k: int = 5, collection_name: str = DEFAULT_COLLECTION_NAME
-) -> list[str]:
+) -> list[dict[str, Any]]:
     if not query.strip():
         return []
 
@@ -60,11 +82,31 @@ def retrieve_relevant_chunks(
     results = collection.query(
         query_embeddings=[query_embedding],
         n_results=top_k,
-        include=["documents"],
+        include=["documents", "metadatas", "distances"],
     )
 
     documents = results.get("documents") or []
     if not documents:
         return []
 
-    return [chunk for chunk in documents[0] if chunk]
+    metadatas = results.get("metadatas") or [[]]
+    distances = results.get("distances") or [[]]
+    retrieved_chunks = []
+
+    for index, chunk in enumerate(documents[0]):
+        if not chunk:
+            continue
+
+        metadata = metadatas[0][index] if index < len(metadatas[0]) else {}
+        distance = distances[0][index] if index < len(distances[0]) else None
+        retrieved_chunks.append(
+            {
+                "text": chunk,
+                "source_file": metadata.get("source_file", "Unknown source"),
+                "page_number": metadata.get("page_number", "Unknown page"),
+                "chunk_index": metadata.get("chunk_index", "Unknown chunk"),
+                "distance": distance,
+            }
+        )
+
+    return retrieved_chunks
