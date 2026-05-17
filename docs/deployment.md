@@ -36,4 +36,16 @@ http://localhost:7860
 
 ## Hugging Face Spaces
 
-For Hugging Face Spaces, create a Docker Space and supply the required Azure OpenAI values through Space secrets. Do not commit `.env`, API keys, endpoints, or other secrets to the repository.
+To deploy on Hugging Face Spaces:
+
+1. Create a new Hugging Face Space.
+2. Choose Docker as the SDK.
+3. Add these Space secrets/settings:
+   - `AZURE_OPENAI_ENDPOINT`
+   - `AZURE_OPENAI_API_KEY`
+   - `AZURE_OPENAI_CHAT_DEPLOYMENT`
+   - `AZURE_OPENAI_EMBEDDING_DEPLOYMENT`
+4. Add the Hugging Face Space Git remote locally.
+5. Push the repository to the Hugging Face Space remote.
+
+The local `.env` file is for local development only. Do not commit `.env`, API keys, endpoints, or other secrets.

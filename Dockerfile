@@ -6,10 +6,15 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV STREAMLIT_SERVER_HEADLESS=true
 
+RUN useradd --create-home --uid 1000 appuser
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY --chown=appuser:appuser . .
+RUN mkdir -p data/chroma data/uploads && chown -R appuser:appuser /app
+
+USER appuser
 
 EXPOSE 7860
 
