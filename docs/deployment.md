@@ -49,3 +49,5 @@ To deploy on Hugging Face Spaces:
 5. Push the repository to the Hugging Face Space remote.
 
 The local `.env` file is for local development only. Do not commit `.env`, API keys, endpoints, or other secrets.
+
+Streamlit file uploads on Hugging Face Spaces run through the Space proxy. Keep `.streamlit/config.toml` in the repository so the container starts with proxy-friendly Streamlit settings for uploads.
