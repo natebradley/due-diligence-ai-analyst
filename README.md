@@ -6,7 +6,7 @@ colorTo: indigo
 sdk: docker
 app_port: 7860
 pinned: false
-short_description: Document-grounded due diligence analyst using Streamlit, Azure OpenAI, Chroma, and RAG.
+short_description: PDF due diligence analyst
 ---
 
 # Due Diligence AI Analyst
