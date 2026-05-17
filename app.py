@@ -8,13 +8,14 @@ try:
         AZURE_OPENAI_CHAT_DEPLOYMENT,
         AZURE_OPENAI_EMBEDDING_DEPLOYMENT,
     )
-    from src.llm_client import answer_with_context
+    from src.llm_client import answer_with_context, generate_due_diligence_memo
 
     azure_config_error = None
 except Exception:
     AZURE_OPENAI_CHAT_DEPLOYMENT = None
     AZURE_OPENAI_EMBEDDING_DEPLOYMENT = None
     answer_with_context = None
+    generate_due_diligence_memo = None
     azure_config_error = True
 
 try:
@@ -185,3 +186,59 @@ if question:
                 st.error(
                     "Document-grounded answering failed. Check the Azure OpenAI deployment, Chroma setup, and uploaded document text."
                 )
+
+st.subheader("Generate Due Diligence Memo")
+
+if st.button("Generate memo from uploaded documents"):
+    if not st.session_state.extracted_documents:
+        st.warning("Please upload a PDF first so I can generate a document-grounded memo.")
+    elif (
+        azure_config_error is not None
+        or generate_due_diligence_memo is None
+        or retrieve_relevant_chunks is None
+        or rag_config_error is not None
+    ):
+        st.error(
+            "Memo generation is not configured yet. Check Azure OpenAI and Chroma setup, then try again."
+        )
+    elif not st.session_state.vector_store_ready:
+        st.warning(
+            "I could not find extractable document text to use for a memo. Try another PDF with selectable text."
+        )
+    else:
+        try:
+            memo_query = (
+                "due diligence memo executive summary document type purpose key parties "
+                "important dates obligations terms risks red flags missing information "
+                "recommended follow-up questions"
+            )
+            memo_context = retrieve_relevant_chunks(memo_query, top_k=12)
+
+            if not memo_context:
+                st.warning(
+                    "I could not find enough supporting text in the uploaded document to generate a memo."
+                )
+            else:
+                memo = generate_due_diligence_memo(memo_context)
+                st.markdown("**Document-grounded due diligence memo**")
+                st.write(memo)
+
+                with st.expander("Memo retrieved context"):
+                    for index, chunk in enumerate(memo_context, start=1):
+                        source_file = chunk.get("source_file", "Unknown source")
+                        page_number = chunk.get("page_number", "Unknown page")
+                        chunk_index = chunk.get("chunk_index", "Unknown chunk")
+                        distance = chunk.get("distance")
+                        distance_text = (
+                            f"{distance:.4f}" if isinstance(distance, float) else "N/A"
+                        )
+
+                        st.markdown(
+                            f"**Result {index}: {source_file} | page {page_number} | "
+                            f"chunk {chunk_index} | distance {distance_text}**"
+                        )
+                        st.write(chunk.get("text", ""))
+        except Exception:
+            st.error(
+                "Memo generation failed. Check the Azure OpenAI deployment, Chroma setup, and uploaded document text."
+            )

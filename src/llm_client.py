@@ -119,3 +119,64 @@ def answer_with_context(question: str, context_chunks: list[Any]) -> str:
     )
 
     return response.choices[0].message.content
+
+
+def generate_due_diligence_memo(context_chunks: list[Any]) -> str:
+    context = "\n\n".join(
+        (
+            f"[Source {index + 1}: "
+            f"{chunk.get('source_file', 'Unknown source')}, "
+            f"page {chunk.get('page_number', 'Unknown page')}, "
+            f"chunk {chunk.get('chunk_index', 'Unknown chunk')}]\n"
+            f"{chunk.get('text', '')}"
+        )
+        for index, chunk in enumerate(context_chunks)
+    )
+    sources = "\n".join(
+        (
+            f"- {chunk.get('source_file', 'Unknown source')}, "
+            f"page {chunk.get('page_number', 'Unknown page')}, "
+            f"chunk {chunk.get('chunk_index', 'Unknown chunk')}"
+        )
+        for chunk in context_chunks
+    )
+
+    client = get_openai_client()
+    response = client.chat.completions.create(
+        model=AZURE_OPENAI_CHAT_DEPLOYMENT,
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "You are a cautious due diligence AI analyst. Generate a structured, "
+                    "document-grounded due diligence memo using only the retrieved context. "
+                    "Do not invent facts. If a section is not supported by the context, say "
+                    "that the provided document context does not contain enough information."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    "Create a document-grounded due diligence memo from the retrieved context. "
+                    "Use these exact section headings:\n"
+                    "Executive Summary\n"
+                    "Document Type and Purpose\n"
+                    "Key Parties\n"
+                    "Important Dates\n"
+                    "Key Obligations or Terms\n"
+                    "Potential Risks / Red Flags\n"
+                    "Missing Information / Unknowns\n"
+                    "Recommended Follow-Up Questions\n"
+                    "Sources Used\n\n"
+                    "Keep the memo concise but useful. In Sources Used, list file, page, "
+                    "and chunk references used for the memo.\n\n"
+                    "Retrieved document context:\n\n"
+                    f"{context}\n\n"
+                    "Available source references:\n"
+                    f"{sources}"
+                ),
+            },
+        ],
+    )
+
+    return response.choices[0].message.content
